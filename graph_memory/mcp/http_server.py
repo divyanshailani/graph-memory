@@ -1,7 +1,7 @@
 """
 Streamable-HTTP MCP transport (v3.6.0 "Open Borders").
 
-Runs the exact same MCP server (all 19 tools) over HTTP instead of stdio, enabling:
+Runs the exact same MCP server (all 20 tools) over HTTP instead of stdio, enabling:
 - OpenCode, which only supports remote MCP servers
 - Dockerized / remotely hosted agents
 - A single centrally-hosted memory shared by a team
@@ -72,7 +72,7 @@ def create_http_app():
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
     from mcp.server.transport_security import TransportSecuritySettings
 
-    # Reuse the single low-level Server instance (all 19 tools) from server.py.
+    # Reuse the single low-level Server instance (all 20 tools) from server.py.
     from graph_memory.mcp.server import server
 
     # Security settings: DNS rebinding protection enabled by default

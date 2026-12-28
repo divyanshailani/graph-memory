@@ -6,7 +6,7 @@
 
 <p align="center">
   A local knowledge graph that gives AI coding agents long-term project memory.<br>
-  5,000 lines of Python. Zero cloud dependencies. One <code>pip install</code>.
+  6,700 lines of Python. Zero cloud dependencies. One <code>pip install</code>.
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://pypi.org/project/epistemic-graph-memory/"><img src="https://img.shields.io/pypi/v/epistemic-graph-memory?color=blue" alt="PyPI"></a>
   <a href="https://github.com/divyanshailani/graph-memory/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
-  <img src="https://img.shields.io/badge/tests-76%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-88%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/Python-3.10+-blue" alt="Python">
 </p>
 
@@ -30,7 +30,7 @@ AI coding agents reconstruct project context from scratch every session. They re
 
 A **SQLite-backed knowledge graph** that lives in your project at `.agents/graph_memory.sqlite`. It ingests your codebase's AST (functions, classes, call graphs, imports), records agent decisions in an append-only ledger, detects when agents contradict each other, and produces deterministic snapshots that inject directly into agent system prompts — with byte-stable caching so prompt caches stay hot.
 
-All 20 MCP tools, a 30-command CLI, lifecycle hooks for 9 agent harnesses, and a streamable HTTP endpoint for remote agents.
+All 20 MCP tools, a 30-command CLI, lifecycle hooks for 11 agent harnesses, and a streamable HTTP endpoint for remote agents.
 
 ---
 
@@ -117,7 +117,9 @@ graph-memory hook install --framework cursor
 graph-memory hook status
 ```
 
-This wires lifecycle capture into Claude Code, ZCode, Cursor, Codex, OpenCode, Antigravity, Qoder, and Hermes — PostToolUse triggers incremental AST ingest of edited files (<5ms), session-end distills transcripts into graph facts, and session-start refreshes all snapshots.
+This wires lifecycle capture into Claude Code, Claude Desktop, Codex, Cursor, Antigravity, Gemini CLI, GitHub Copilot CLI, OpenCode, Qoder, ZCode, and Hermes (11 harnesses) — PostToolUse triggers incremental AST ingest of edited files (<5ms), session-end distills transcripts into graph facts, and session-start refreshes all snapshots.
+
+Each harness gets two things: its own context file (the global one it actually loads, e.g. `~/.gemini/GEMINI.md`, `~/.copilot/copilot-instructions.md`) and a stdio MCP server entry in its own config (`~/.gemini/settings.json`, `~/.copilot/mcp-config.json`, `~/.cursor/mcp.json`, `~/.codex/config.toml`).
 
 ---
 
@@ -168,6 +170,8 @@ graph-memory export-3d graph_3d.html
 ---
 
 ## MCP tools
+
+Both protocol generations are served from one server: the `initialize` handshake (through `2025-11-25`) and the stateless per-request envelope (`2026-07-28`, `server/discover` plus `_meta` version negotiation), over stdio and streamable HTTP. Requires `mcp>=2`.
 
 | Tool | What it does |
 |---|---|
@@ -230,11 +234,11 @@ graph_memory/
 
 | Metric | Value |
 |---|---|
-| Source code | 6,541 lines Python |
-| Test code | 2,104 lines, 76 tests |
+| Source code | 6,743 lines Python |
+| Test code | 2,535 lines, 88 tests |
 | MCP tools | 20 |
 | CLI commands | 30 |
-| Agent harnesses | 9 |
+| Agent harnesses | 11 |
 | AST languages | 7 variants (Python, TS, TSX, JS, JSX, Go, Rust) |
 | Dependencies | 0 required (core is stdlib-only; MCP + AST are extras) |
 | External services | 0 required (opt-in `summarize-mocs` calls Gemini via `GEMINI_API_KEY`) |

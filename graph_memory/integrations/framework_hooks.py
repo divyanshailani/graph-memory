@@ -79,11 +79,23 @@ CURSOR_RULE_FILE = os.path.join(HOME, ".cursor", "rules", "graph-memory-auto.mdc
 
 QODER_RULE_FILE = os.path.join(HOME, ".qoder", "rules", "graph-memory-auto.md")
 
+GEMINI_SETTINGS_PATH = os.path.join(HOME, ".gemini", "settings.json")
+GEMINI_CONTEXT_FILE = os.path.join(HOME, ".gemini", "GEMINI.md")
+
+# GitHub Copilot CLI keeps everything under ~/.copilot unless COPILOT_HOME says otherwise.
+COPILOT_HOME = os.environ.get("COPILOT_HOME", os.path.join(HOME, ".copilot"))
+COPILOT_MCP_PATH = os.path.join(COPILOT_HOME, "mcp-config.json")
+COPILOT_INSTRUCTIONS_FILE = os.path.join(COPILOT_HOME, "copilot-instructions.md")
+
 OPENCODE_CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 OPENCODE_AGENTS_FILE = os.path.join(OPENCODE_CONFIG_HOME, "opencode", "AGENTS.md")
 OPENCODE_CONFIG_PATH = os.path.join(OPENCODE_CONFIG_HOME, "opencode", "opencode.json")
-OPENCODE_SECTION_START = "<!-- graph-memory:auto:start -->"
-OPENCODE_SECTION_END = "<!-- graph-memory:auto:end -->"
+# Marked-section delimiters for every Markdown context file we manage
+# (OpenCode AGENTS.md, Gemini CLI GEMINI.md, Copilot CLI copilot-instructions.md).
+MARKED_SECTION_START = "<!-- graph-memory:auto:start -->"
+MARKED_SECTION_END = "<!-- graph-memory:auto:end -->"
+OPENCODE_SECTION_START = MARKED_SECTION_START
+OPENCODE_SECTION_END = MARKED_SECTION_END
 
 CODEX_MCP_MARKER = "# >>> graph-memory mcp >>>"
 
@@ -208,6 +220,32 @@ def _render_opencode(snapshot):
 > (`graph-memory` -> http://127.0.0.1:8765/mcp) is registered in opencode.json — start it
 > with `graph-memory-mcp-http` for native tool access, or use the CLI equivalents.
 {OPENCODE_SECTION_END}"""
+
+def _render_gemini_cli(snapshot):
+    return f"""{MARKED_SECTION_START}
+# Epistemic Graph Memory Auto-Context
+
+{snapshot}
+
+{LIFECYCLE_INSTRUCTIONS}
+> Auto-managed by `graph-memory hook install --framework gemini-cli`. The MCP server is
+> registered in ~/.gemini/settings.json (`mcpServers.graph-memory`) — use its tools for
+> search and ingestion. This file is the global context file Gemini CLI loads from
+> ~/.gemini/GEMINI.md on every session.
+{MARKED_SECTION_END}"""
+
+def _render_copilot_cli(snapshot):
+    return f"""{MARKED_SECTION_START}
+# Epistemic Graph Memory Auto-Context
+
+{snapshot}
+
+{LIFECYCLE_INSTRUCTIONS}
+> Auto-managed by `graph-memory hook install --framework copilot-cli`. The MCP server is
+> registered in ~/.copilot/mcp-config.json (`mcpServers.graph-memory`) — use its tools for
+> search and ingestion. This file is ~/.copilot/copilot-instructions.md, which Copilot CLI
+> applies to every session.
+{MARKED_SECTION_END}"""
 
 # ---------------------------------------------------------------------------
 # Hook entry installers for host configs (Claude Code settings.json, ZCode config.json)
@@ -662,6 +700,99 @@ def uninstall_opencode_mcp():
     _merge_json_config(OPENCODE_CONFIG_PATH, mutate)
     return True, f"Removed graph-memory MCP server from {OPENCODE_CONFIG_PATH}"
 
+def install_gemini_cli_mcp():
+    """Registers the stdio MCP server in ~/.gemini/settings.json (mcpServers.<name>)."""
+    def mutate(data):
+        servers = data.setdefault("mcpServers", {})
+        servers["graph-memory"] = {"command": MCP_SERVER_COMMAND}
+        data["mcpServers"] = servers
+
+    _merge_json_config(GEMINI_SETTINGS_PATH, mutate)
+    return f"Registered graph-memory MCP server in {GEMINI_SETTINGS_PATH}"
+
+def uninstall_gemini_cli_mcp():
+    if not os.path.exists(GEMINI_SETTINGS_PATH):
+        return False, "No Gemini CLI settings.json found."
+
+    def mutate(data):
+        data.get("mcpServers", {}).pop("graph-memory", None)
+
+    _merge_json_config(GEMINI_SETTINGS_PATH, mutate)
+    return True, f"Removed graph-memory MCP server from {GEMINI_SETTINGS_PATH}"
+
+def install_copilot_cli_mcp():
+    """Registers the stdio MCP server in ~/.copilot/mcp-config.json (type: local)."""
+    def mutate(data):
+        servers = data.setdefault("mcpServers", {})
+        servers["graph-memory"] = {
+            "type": "local",
+            "command": MCP_SERVER_COMMAND,
+            "args": [],
+            "tools": ["*"],
+        }
+        data["mcpServers"] = servers
+
+    _merge_json_config(COPILOT_MCP_PATH, mutate)
+    return f"Registered graph-memory MCP server in {COPILOT_MCP_PATH}"
+
+def uninstall_copilot_cli_mcp():
+    if not os.path.exists(COPILOT_MCP_PATH):
+        return False, "No Copilot CLI mcp-config.json found."
+
+    def mutate(data):
+        data.get("mcpServers", {}).pop("graph-memory", None)
+
+    _merge_json_config(COPILOT_MCP_PATH, mutate)
+    return True, f"Removed graph-memory MCP server from {COPILOT_MCP_PATH}"
+
+def install_gemini_cli_hook(db_path=None):
+    try:
+        actual_db = db_path or get_db_path()
+        snapshot = generate_active_snapshot(actual_db, max_tokens=600, min_trust=0.7)
+        _write_marked_section(GEMINI_CONTEXT_FILE, _render_gemini_cli(snapshot))
+        mcp_msg = install_gemini_cli_mcp()
+        return True, f"Installed graph-memory section into {GEMINI_CONTEXT_FILE}; {mcp_msg}"
+    except Exception as e:
+        return False, f"Failed installing Gemini CLI hook: {str(e)}"
+
+def uninstall_gemini_cli_hook():
+    removed = []
+    try:
+        ok, msg = _remove_marked_section(GEMINI_CONTEXT_FILE)
+        removed.append(msg)
+    except Exception as e:
+        return False, f"Failed removing Gemini CLI section: {str(e)}"
+    try:
+        ok, msg = uninstall_gemini_cli_mcp()
+        removed.append(msg)
+    except Exception as e:
+        return False, f"Failed removing Gemini CLI MCP entry: {str(e)}"
+    return (True if removed else False), "; ".join(removed)
+
+def install_copilot_cli_hook(db_path=None):
+    try:
+        actual_db = db_path or get_db_path()
+        snapshot = generate_active_snapshot(actual_db, max_tokens=600, min_trust=0.7)
+        _write_marked_section(COPILOT_INSTRUCTIONS_FILE, _render_copilot_cli(snapshot))
+        mcp_msg = install_copilot_cli_mcp()
+        return True, f"Installed graph-memory section into {COPILOT_INSTRUCTIONS_FILE}; {mcp_msg}"
+    except Exception as e:
+        return False, f"Failed installing Copilot CLI hook: {str(e)}"
+
+def uninstall_copilot_cli_hook():
+    removed = []
+    try:
+        ok, msg = _remove_marked_section(COPILOT_INSTRUCTIONS_FILE)
+        removed.append(msg)
+    except Exception as e:
+        return False, f"Failed removing Copilot CLI section: {str(e)}"
+    try:
+        ok, msg = uninstall_copilot_cli_mcp()
+        removed.append(msg)
+    except Exception as e:
+        return False, f"Failed removing Copilot CLI MCP entry: {str(e)}"
+    return (True if removed else False), "; ".join(removed)
+
 def install_opencode_hook(db_path=None):
     try:
         actual_db = db_path or get_db_path()
@@ -699,6 +830,8 @@ FRAMEWORKS = {
     "cursor": (install_cursor_hook, uninstall_cursor_hook, CURSOR_RULE_FILE),
     "qoder": (install_qoder_hook, uninstall_qoder_hook, QODER_RULE_FILE),
     "opencode": (install_opencode_hook, uninstall_opencode_hook, OPENCODE_AGENTS_FILE),
+    "gemini-cli": (install_gemini_cli_hook, uninstall_gemini_cli_hook, GEMINI_CONTEXT_FILE),
+    "copilot-cli": (install_copilot_cli_hook, uninstall_copilot_cli_hook, COPILOT_INSTRUCTIONS_FILE),
 }
 
 # Frameworks whose installed files embed a snapshot that must be re-rendered on refresh.
@@ -709,6 +842,8 @@ _REFRESHABLE = {
     "cursor": (CURSOR_RULE_FILE, lambda snap: (_render_cursor(snap))),
     "qoder": (QODER_RULE_FILE, lambda snap: (_render_qoder(snap))),
     "opencode": (OPENCODE_AGENTS_FILE, lambda snap: (_render_opencode(snap))),
+    "gemini-cli": (GEMINI_CONTEXT_FILE, lambda snap: (_render_gemini_cli(snap))),
+    "copilot-cli": (COPILOT_INSTRUCTIONS_FILE, lambda snap: (_render_copilot_cli(snap))),
 }
 
 def refresh_installed_snapshots(db_path=None) -> list:
@@ -735,8 +870,8 @@ def refresh_installed_snapshots(db_path=None) -> list:
         if not os.path.exists(path):
             continue
         try:
-            if fw == "opencode":
-                _write_marked_section(path, _render_opencode(generate_active_snapshot(actual_db, max_tokens=600, min_trust=0.7)))
+            if fw in ("opencode", "gemini-cli", "copilot-cli"):
+                _write_marked_section(path, renderer(generate_active_snapshot(actual_db, max_tokens=600, min_trust=0.7)))
             else:
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(renderer(generate_active_snapshot(actual_db, max_tokens=600, min_trust=0.7)))

@@ -141,7 +141,7 @@ def main():
     # Hook
     hook_parser = subparsers.add_parser("hook", help="Manage optional framework-native auto-memory bindings")
     hook_parser.add_argument("action", choices=["install", "uninstall", "status", "refresh"], help="Action: install, uninstall, status, or refresh")
-    hook_parser.add_argument("--framework", choices=["antigravity", "claude-code", "claude-desktop", "codex", "hermes", "zcode", "cursor", "qoder", "opencode", "all"], default="all", help="Target framework (default: all)")
+    hook_parser.add_argument("--framework", choices=["antigravity", "claude-code", "claude-desktop", "codex", "hermes", "zcode", "cursor", "qoder", "opencode", "gemini-cli", "copilot-cli", "all"], default="all", help="Target framework (default: all)")
 
     hook_event_parser = subparsers.add_parser("hook-event", help="Internal: dispatch a harness lifecycle hook payload from stdin (PostToolUse/Stop/SessionStart)")
 
