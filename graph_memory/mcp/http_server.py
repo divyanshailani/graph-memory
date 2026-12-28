@@ -69,7 +69,8 @@ def create_http_app():
     from starlette.routing import Mount, Route
     from starlette.responses import JSONResponse
     from starlette.middleware import Middleware
-    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager, TransportSecuritySettings
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from mcp.server.transport_security import TransportSecuritySettings
 
     # Reuse the single low-level Server instance (all 19 tools) from server.py.
     from graph_memory.mcp.server import server
@@ -78,17 +79,32 @@ def create_http_app():
     # Only allow localhost hosts unless explicitly configured for remote access
     host = os.environ.get("GRAPH_MEMORY_HTTP_HOST", "127.0.0.1")
     
-    # Configure allowed hosts based on binding
-    if host == "127.0.0.1" or host == "localhost":
-        allowed_hosts = ["localhost", "127.0.0.1"]
+    # Configure allowed hosts based on binding.
+    #
+    # Host headers always carry the port for a non-default port, so the allowlist
+    # needs `:*` wildcards: a bare "127.0.0.1" entry rejects "127.0.0.1:8765"
+    # with a 421 and no client can connect.
+    if host in ("127.0.0.1", "localhost", "::1"):
+        security_settings = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "[::1]:*"],
+            allowed_origins=["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"],
+        )
     else:
-        # For remote access, allow any host (user should use reverse proxy for restrictions)
-        allowed_hosts = None  # Allow all hosts
-    
-    security_settings = TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=allowed_hosts,
-    )
+        # Remote binding: DNS-rebinding protection only makes sense against a
+        # known public hostname. Honour an explicit allowlist, otherwise leave
+        # host filtering to the reverse proxy (and say so).
+        extra_hosts = [h.strip() for h in os.environ.get("GRAPH_MEMORY_HTTP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        if extra_hosts:
+            security_settings = TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=extra_hosts,
+                allowed_origins=[o.strip() for o in os.environ.get("GRAPH_MEMORY_HTTP_ALLOWED_ORIGINS", "").split(",") if o.strip()],
+            )
+        else:
+            print("[!] DNS-rebinding protection is off for non-localhost binding. "
+                  "Set GRAPH_MEMORY_HTTP_ALLOWED_HOSTS to enable it.")
+            security_settings = TransportSecuritySettings(enable_dns_rebinding_protection=False)
 
     # stateless=True: each request gets an independent session — safe for
     # multiple concurrent agents hitting one endpoint without session affinity.

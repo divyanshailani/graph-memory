@@ -1484,7 +1484,7 @@ def batch_create_entities(db_path: str, entities: list, agent_name: str = "AI-Ag
     entities: [{"name": "...", "entityType": "...", "observations": [...], ...}, ...]
     """
     if not entities:
-        return {"created": 0}
+        return {"created": 0, "total": 0}
     
     init_db(db_path)
     ts = now_iso()
@@ -1498,7 +1498,13 @@ def batch_create_entities(db_path: str, entities: list, agent_name: str = "AI-Ag
                     continue
                     
                 label = entity.get("entityType", "Fact_Node")
-                props = dict(entity.get("observations", {}))
+                raw_obs = entity.get("observations", [])
+                if isinstance(raw_obs, dict):
+                    props = dict(raw_obs)
+                else:
+                    # MCP schema (and the README) advertise a list of strings.
+                    props = {"observations": [str(o) for o in raw_obs]}
+                props.setdefault("observations", [])
                 props.setdefault("author_agent", agent_name)
                 props["last_modified_by"] = agent_name
                 trust = entity.get("trust_score", 1.0)
@@ -1548,7 +1554,7 @@ def batch_create_relations(db_path: str, relations: list, agent_name: str = "AI-
     relations: [{"from": "...", "to": "...", "relationType": "..."}, ...]
     """
     if not relations:
-        return {"created": 0}
+        return {"created": 0, "total": 0}
     
     init_db(db_path)
     ts = now_iso()
@@ -1602,7 +1608,7 @@ def batch_add_observations(db_path: str, observations: list, agent_name: str = "
     observations: [{"entityName": "...", "contents": "..."}, ...]
     """
     if not observations:
-        return {"updated": 0}
+        return {"updated": 0, "total": 0}
     
     init_db(db_path)
     ts = now_iso()
