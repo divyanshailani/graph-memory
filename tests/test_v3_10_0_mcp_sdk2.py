@@ -107,7 +107,15 @@ def test_unknown_tool_returns_error_result(db):
     assert "Unknown tool" in res.content[0].text
 
 
-def _wire(binary, messages, settle=0.2, timeout=15):
+def _wire(binary, messages, expect_ids, timeout=25):
+    """Send each message, then wait until every expected id has answered.
+
+    A fixed sleep is a race: on a slower runner the modern path's first answer
+    lands after the sleep and the process is closed mid-flight, which is how this
+    test flaked on 3.11. Read on a thread and wait for the responses instead.
+    """
+    import threading
+
     env = {**os.environ, "GRAPH_MEMORY_DB_PATH": os.path.join(os.path.dirname(binary), "wire.sqlite")}
     proc = subprocess.Popen(
         [binary],
@@ -118,18 +126,43 @@ def _wire(binary, messages, settle=0.2, timeout=15):
         bufsize=1,
         env=env,
     )
+    lines, lock = [], threading.Lock()
+
+    def _read():
+        for line in proc.stdout:
+            line = line.strip()
+            if line:
+                with lock:
+                    lines.append(line)
+
+    reader = threading.Thread(target=_read, daemon=True)
+    reader.start()
     try:
         for msg in messages:
             proc.stdin.write(json.dumps(msg) + "\n")
             proc.stdin.flush()
-            time.sleep(settle)
-        time.sleep(settle)
-        proc.stdin.close()
-        proc.wait(timeout=timeout)
+            time.sleep(0.1)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with lock:
+                seen = {json.loads(line).get("id") for line in lines}
+            if all(i in seen for i in expect_ids):
+                break
+            time.sleep(0.1)
+        try:
+            proc.stdin.close()
+        except (BrokenPipeError, ValueError):
+            pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        reader.join(timeout=5)
     finally:
         if proc.poll() is None:
             proc.kill()
-    return [json.loads(line) for line in proc.stdout.read().splitlines() if line.strip()]
+    with lock:
+        return [json.loads(line) for line in lines]
 
 
 def _server_binary():
@@ -157,6 +190,7 @@ def test_stdio_legacy_handshake():
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         ],
+        expect_ids={1, 2},
     )
     init = next(m for m in out if m.get("id") == 1)["result"]
     assert init["protocolVersion"] == "2025-11-25"
@@ -175,6 +209,7 @@ def test_stdio_modern_envelope():
             {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": MODERN_META}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"_meta": MODERN_META}},
         ],
+        expect_ids={1, 2},
     )
     discovered = next(m for m in out if m.get("id") == 1)["result"]
     assert discovered["supportedVersions"] == ["2026-07-28"]
